@@ -142,13 +142,17 @@ EM_JS(void, skiffBrowserInstall, (const char *css), {
     const el = node(e.target);
     Module.ccall('skiff_browser_key',null,['number','number','number','number'],
       [el ? Number(el.dataset.skiffH):0,code,(e.shiftKey?1:0)|(command?2:0)|(e.altKey?4:0),e.repeat?1:0]);
-    if (editing) e.target.skiffKeyPending = true;
+    if (editing) {
+      e.target.skiffKeyPending = true;
+      (Module.skiffKeyPending ||= []).push(e.target);
+    }
   });
 });
 EM_JS(void, skiffBrowserSelection, (), {
   const field = document.activeElement;
   // The frame has applied what keys did: selection events are the field's again.
-  for (const pending of document.querySelectorAll('textarea,input')) pending.skiffKeyPending = false;
+  for (const pending of Module.skiffKeyPending || []) pending.skiffKeyPending = false;
+  Module.skiffKeyPending = [];
   if (!field?.hasAttribute('data-skiff-caret')) return;
   const anchor = Number(field.dataset.skiffAnchor), caret = Number(field.dataset.skiffCaret);
   const stamp = anchor+':'+caret+':'+field.value;
