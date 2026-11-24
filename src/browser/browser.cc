@@ -76,7 +76,12 @@ EM_JS(void, skiffBrowserInstall, (const char *css), {
     const el = node(e.target);if (!el || !('value' in e.target)) return;
     Module.ccall('skiff_browser_input',null,['number','string'],[Number(el.dataset.skiffH),e.target.value]);
   });
+  // A key the program took is applied by the next frame; until then the
+  // field still shows the text before it, and a selection event come late
+  // (one a script's setSelectionRange queued just before the key) would
+  // put the caret back where the key found it.
   const selected = target => {
+    if (target.skiffKeyPending) return;
     const el = node(target);if (!el || typeof target.selectionStart !== 'number') return;
     const first = new TextEncoder().encode(target.value.slice(0,target.selectionStart)).length;
     const last = new TextEncoder().encode(target.value.slice(0,target.selectionEnd)).length;
@@ -137,10 +142,13 @@ EM_JS(void, skiffBrowserInstall, (const char *css), {
     const el = node(e.target);
     Module.ccall('skiff_browser_key',null,['number','number','number','number'],
       [el ? Number(el.dataset.skiffH):0,code,(e.shiftKey?1:0)|(command?2:0)|(e.altKey?4:0),e.repeat?1:0]);
+    if (editing) e.target.skiffKeyPending = true;
   });
 });
 EM_JS(void, skiffBrowserSelection, (), {
   const field = document.activeElement;
+  // The frame has applied what keys did: selection events are the field's again.
+  for (const pending of document.querySelectorAll('textarea,input')) pending.skiffKeyPending = false;
   if (!field?.hasAttribute('data-skiff-caret')) return;
   const anchor = Number(field.dataset.skiffAnchor), caret = Number(field.dataset.skiffCaret);
   const stamp = anchor+':'+caret+':'+field.value;
