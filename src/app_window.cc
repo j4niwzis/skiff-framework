@@ -26,15 +26,36 @@ import skiff.platform.events;
 
 export namespace skiff::app::window {
 
+// How frames are made, as a program's hooks say it (frames(model)): read by
+// the window by these names (skiff.platform.window's frame_options).
+struct Frames {
+  bool partial_redraw = true;  // only what changed repainted
+  bool vsync = true;           // shown in step with the screen
+  bool show_fps = false;       // the frame counter in the corner
+  bool flash_redraws = false;  // what each frame repainted, outlined
+};
+
 // What window::run is given: the scene the tree is mounted on, rooted where
 // the routing begins with the program's model and sink (canvas::Root), and
-// the paint it is drawn with.
+// the paint it is drawn with. What the program's hooks say beyond its tree
+// is passed on, each where the hooks have it, with the model:
+//   frame(Model &, double seconds)      at every frame, before the views follow
+//   wake_in(const Model &) -> double    how long until it wants a frame of its own, in ms
+//                                       (0: a frame as soon as the screen takes one)
+//   frames(const Model &) -> Frames     how frames are made
+//   focus_changed(Model &, bool)        the window given the keyboard, or losing it
+//   shown_changed(Model &, bool)        the window on screen, or off it
+//   files_given(Model &, std::vector<std::string>, bool dropped)
+//   closing(Model &)                    the window going away
+//   backgrounded(Model &)               off to the background, or ending
 template <class A> struct Program {
   using SceneTree = skiff::app::canvas::SceneTreeOf<A>;
+  using Model = typename A::Model;
 
   skiff::scene::Scene<SceneTree> scene{std::in_place, skiff::app::canvas::sceneTree<A>()};
-  skiff::bind::Binding<typename A::Model> binding;
+  skiff::bind::Binding<Model> binding;
   skiff::scene::detail::PlainPaint paint;
+  std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
 
   Program() { binding.refresh(scene.root(), A::model()); }
 
@@ -42,9 +63,55 @@ template <class A> struct Program {
   skiff::scene::detail::PlainPaint &painting() { return paint; }
 
   // What a handler asked for and the model's change, shown: right after
-  // each event, and between them before a frame.
+  // each event, and between them before a frame -- the hooks' frame first,
+  // where they have one, so that the views follow what it moved.
   void after_event() { settle(); }
-  void before_frame() { settle(); }
+  void before_frame() {
+    if constexpr (requires { A::hooks().frame(A::model(), 0.0); })
+      A::hooks().frame(A::model(), std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
+    settle();
+  }
+
+  [[nodiscard]] double wake_in() const {
+    if constexpr (requires { A::hooks().wake_in(std::as_const(A::model())); })
+      return static_cast<double>(A::hooks().wake_in(std::as_const(A::model())));
+    else
+      return std::numeric_limits<double>::infinity();
+  }
+  [[nodiscard]] Frames frames() const {
+    if constexpr (requires { A::hooks().frames(std::as_const(A::model())); }) {
+      const auto said = A::hooks().frames(std::as_const(A::model()));
+      return {.partial_redraw = said.partial_redraw, .vsync = said.vsync, .show_fps = said.show_fps, .flash_redraws = said.flash_redraws};
+    } else {
+      return {};
+    }
+  }
+  void focus_changed(bool on) {
+    if constexpr (requires { A::hooks().focus_changed(A::model(), on); }) {
+      A::hooks().focus_changed(A::model(), on);
+      settle();
+    }
+  }
+  void shown_changed(bool on) {
+    if constexpr (requires { A::hooks().shown_changed(A::model(), on); }) {
+      A::hooks().shown_changed(A::model(), on);
+      settle();
+    }
+  }
+  void files_given(std::vector<std::string> paths, bool dropped) {
+    if constexpr (requires { A::hooks().files_given(A::model(), std::move(paths), dropped); }) {
+      A::hooks().files_given(A::model(), std::move(paths), dropped);
+      settle();
+    }
+  }
+  void closing() {
+    if constexpr (requires { A::hooks().closing(A::model()); })
+      A::hooks().closing(A::model());
+  }
+  void backgrounded() {
+    if constexpr (requires { A::hooks().backgrounded(A::model()); })
+      A::hooks().backgrounded(A::model());
+  }
 
  private:
   // What was pressed and kept by its path -- where nothing was carried --
