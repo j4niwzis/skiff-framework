@@ -116,6 +116,13 @@ void save_path_chosen(App&, std::string path) {}
 template <class App>
   requires requires(App& app, std::string path) { app.save_path_chosen(std::move(path)); }
 void save_path_chosen(App& app, std::string path) { app.save_path_chosen(std::move(path)); }
+// An event as SDL brought it, the program's to look at before the scene does:
+// true takes it.
+template <class App, class Event>
+bool raw_event(App&, const Event&) { return false; }
+template <class App, class Event>
+  requires requires(App& app, const Event& event) { { app.raw_event(event) } -> std::convertible_to<bool>; }
+bool raw_event(App& app, const Event& event) { return app.raw_event(event); }
 template <class App>
 void files_given(App&, std::vector<std::string>, bool) {}
 template <class App>

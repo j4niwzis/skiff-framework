@@ -429,6 +429,14 @@ int run(App& app, const options& how, const events::kinds& kinds) {
           got = sdl::SDL_PollEvent(&event);
           continue;
         }
+        // The program's own look at the event first, as SDL brought it
+        // (hooks::raw_event): a game reads its keys and the pointer as they
+        // came, each with its time. One it takes goes no further.
+        if (hooks::raw_event(app, event)) {
+          redraw = true;
+          got = sdl::SDL_PollEvent(&event);
+          continue;
+        }
         if (event.type != sdl::SDL_EVENT_MOUSE_MOTION)
           give_motion();
         switch (event.type) {

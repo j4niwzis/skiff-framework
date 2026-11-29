@@ -48,6 +48,7 @@ struct Frames {
 //   files_given(Model &, std::vector<std::string>, bool dropped)
 //   closing(Model &)                    the window going away
 //   backgrounded(Model &)               off to the background, or ending
+//   raw_event(Model &, const SDL_Event &) -> bool   an event before the scene; true takes it
 template <class A> struct Program {
   using SceneTree = skiff::app::canvas::SceneTreeOf<A>;
   using Model = typename A::Model;
@@ -102,6 +103,17 @@ template <class A> struct Program {
     if constexpr (requires { A::hooks().files_given(A::model(), std::move(paths), dropped); }) {
       A::hooks().files_given(A::model(), std::move(paths), dropped);
       settle();
+    }
+  }
+  // An event as SDL brought it, before the scene: the hooks' raw_event(Model &,
+  // event) -> bool, where they have one; true takes it.
+  template <class Event> bool raw_event(const Event &event) {
+    if constexpr (requires { { A::hooks().raw_event(A::model(), event) } -> std::convertible_to<bool>; }) {
+      const bool took = A::hooks().raw_event(A::model(), event);
+      if (took) settle();
+      return took;
+    } else {
+      return false;
     }
   }
   void closing() {
