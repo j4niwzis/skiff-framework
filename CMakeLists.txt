@@ -441,8 +441,11 @@ endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/skiff_app.cmake)
 
-# The framework's own checks, natively: the state a page carries.
-if(PROJECT_IS_TOP_LEVEL AND skiff_framework_has_window AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+# The framework's own checks, natively: the state a page carries. Off for
+# a build that only installs it -- one for a board, whose programs are
+# linked with what the board's own build gives them.
+option(SKIFF_FRAMEWORK_TESTS "Build the framework's own checks" ${PROJECT_IS_TOP_LEVEL})
+if(SKIFF_FRAMEWORK_TESTS AND skiff_framework_has_window AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   enable_testing()
   add_executable(skiff_framework_dialogs_test test/dialogs_lifecycle.cc)
   set_target_properties(skiff_framework_dialogs_test PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
@@ -450,7 +453,7 @@ if(PROJECT_IS_TOP_LEVEL AND skiff_framework_has_window AND NOT CMAKE_SYSTEM_NAME
   add_test(NAME dialogs_lifecycle COMMAND skiff_framework_dialogs_test)
 endif()
 
-if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND SKIFF_FRAMEWORK_SSR AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+if(SKIFF_FRAMEWORK_TESTS AND SKIFF_FRAMEWORK_APP AND SKIFF_FRAMEWORK_SSR AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   enable_testing()
   add_executable(skiff_framework_state_test test/state.cc)
   set_target_properties(skiff_framework_state_test PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
@@ -459,7 +462,7 @@ if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND SKIFF_FRAMEWORK_SSR AND NOT 
 endif()
 
 # Routes read from paths and kept with the model (test/route.cc).
-if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+if(SKIFF_FRAMEWORK_TESTS AND SKIFF_FRAMEWORK_APP AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   enable_testing()
   add_executable(skiff_framework_route_test test/route.cc)
   set_target_properties(skiff_framework_route_test PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
@@ -480,7 +483,7 @@ if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND NOT CMAKE_SYSTEM_NAME STREQU
 endif()
 
 # The network's runner, with a transport of the test's own (test/net.cc).
-if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND SKIFF_FRAMEWORK_NET AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+if(SKIFF_FRAMEWORK_TESTS AND SKIFF_FRAMEWORK_APP AND SKIFF_FRAMEWORK_NET AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   enable_testing()
   add_executable(skiff_framework_net_test test/net.cc)
   set_target_properties(skiff_framework_net_test PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
@@ -488,7 +491,7 @@ if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND SKIFF_FRAMEWORK_NET AND NOT 
   add_test(NAME net COMMAND skiff_framework_net_test)
 endif()
 # And natively, through Beast, against a server of the test's own.
-if(PROJECT_IS_TOP_LEVEL AND skiff_framework_net_secured)
+if(SKIFF_FRAMEWORK_TESTS AND skiff_framework_net_secured)
   add_executable(skiff_framework_net_native_test test/net_native_main.cc)
   target_sources(skiff_framework_net_native_test PRIVATE FILE_SET CXX_MODULES FILES test/net_native.cc)
   set_target_properties(skiff_framework_net_native_test PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
@@ -498,7 +501,7 @@ endif()
 
 # A page alone (test/page.cc): words and a canvas of the page's own, with or
 # without the canvas feature -- what a frontend builds.
-if(PROJECT_IS_TOP_LEVEL AND SKIFF_FRAMEWORK_APP AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+if(SKIFF_FRAMEWORK_TESTS AND SKIFF_FRAMEWORK_APP AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   enable_testing()
   add_executable(skiff_framework_page_test test/page.cc)
   skiff_app(skiff_framework_page_test)
