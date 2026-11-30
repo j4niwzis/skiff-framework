@@ -24,11 +24,14 @@ endif()
 project(skiff_framework VERSION 0.1.0 LANGUAGES CXX)
 
 # The scene/page bridge used by this host, before widgets ask for skiff.
+# A copy installed on the machine is taken when it is this revision: one
+# installed by cmake-everywhere says which it is, and another is refused
+# before anything of it is read.
 if(COMMAND cme_declare_port AND NOT TARGET skiff::skiff)
   cme_declare_port(NAME skiff PROVIDES skiff
     GITHUB_REPOSITORY j4niwzis/skiff
-    GIT_TAG 0d89844d1d20fa9f5aebff0906ee605a78ec6549
-    VERSION 0.1.0 SYSTEM NEVER)
+    GIT_TAG f558ef766c59a014feb56d1d6679abb2fdbeb874
+    VERSION 0.1.0)
 endif()
 
 # Platform services are usable without the model runner or a native window.
@@ -251,7 +254,7 @@ if(SKIFF_FRAMEWORK_APP)
       NAME skiff-widgets
       PROVIDES skiff-widgets skiff_widgets
       GITHUB_REPOSITORY j4niwzis/skiff-widgets
-      GIT_TAG dac8d83075919326fb823a18d89aa14d41709617
+      GIT_TAG 8c73aa2a7e163def4cfc30f4e0f79dd7cec7aba6
       VERSION 0.1.0
     )
   endif()
@@ -276,7 +279,7 @@ if(SKIFF_FRAMEWORK_APP)
     if(COMMAND cme_declare_port AND NOT TARGET knot)
       cme_declare_port(NAME knot PROVIDES knot
         GITHUB_REPOSITORY j4niwzis/knot
-        GIT_TAG 56858a4b579584a85b488db99ef10687a97702d5
+        GIT_TAG 8dc96aa3051370ff3fe873d7b3dd5edf3ef0c411
         LICENSE AGPL-3.0-only)
     endif()
     if(NOT TARGET knot)
@@ -299,7 +302,8 @@ if(SKIFF_FRAMEWORK_APP)
   add_library(skiff_framework STATIC)
   add_library(skiff::framework ALIAS skiff_framework)
   target_sources(skiff_framework PUBLIC FILE_SET CXX_MODULES FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cc ${CMAKE_CURRENT_SOURCE_DIR}/src/route.cc ${CMAKE_CURRENT_SOURCE_DIR}/src/timer.cc ${skiff_framework_store} ${skiff_framework_carry} ${skiff_framework_canvas} ${skiff_framework_net} ${skiff_framework_serve})
-  target_include_directories(skiff_framework PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  target_include_directories(skiff_framework PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                                                $<INSTALL_INTERFACE:include>)
   set_target_properties(skiff_framework PROPERTIES EXPORT_NAME framework CXX_STANDARD 26)
   target_compile_features(skiff_framework PUBLIC cxx_std_26)
   target_link_libraries(skiff_framework PUBLIC skiff::ui)
@@ -329,7 +333,7 @@ if(skiff_framework_has_window)
     if(COMMAND cme_declare_port)
       cme_declare_port(NAME chevron PROVIDES chevron
         GITHUB_REPOSITORY j4niwzis/chevron
-        GIT_TAG 8f40c545f0120747b3bf2ad6a61b420505e1249b
+        GIT_TAG 8fe6b2305f1904c1f542c8692b29f9725e7f4a2d
         VERSION 0.2
         LICENSE AGPL-3.0-only
         TARGETS chevron)
@@ -348,7 +352,7 @@ if(skiff_framework_has_window)
         NAME skiff-widgets
         PROVIDES skiff-widgets skiff_widgets
         GITHUB_REPOSITORY j4niwzis/skiff-widgets
-        GIT_TAG dac8d83075919326fb823a18d89aa14d41709617
+        GIT_TAG 8c73aa2a7e163def4cfc30f4e0f79dd7cec7aba6
         VERSION 0.1.0
       )
     endif()
@@ -435,48 +439,7 @@ if(SKIFF_FRAMEWORK_PAGE AND TARGET skiff_framework_window)
   message(STATUS "skiff-framework: the page, through Blitz")
 endif()
 
-# skiff_app(target [SHELL page.html]): a program of skiff.app. Under
-# Emscripten it is the page itself (index.html, .js, .wasm): what the page's
-# JavaScript calls exported, the page Emscripten makes from SHELL -- which
-# says @@SKIFF-PRERENDER@@ where the copy written natively goes. Natively,
-# the program that writes it out.
-function(skiff_app target)
-  cmake_parse_arguments(APP "" "SHELL" "" ${ARGN})
-  target_link_libraries(${target} PRIVATE skiff::framework)
-  set_target_properties(${target} PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
-  if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
-    set_target_properties(${target} PROPERTIES OUTPUT_NAME index SUFFIX .html)
-    # What the page's JavaScript calls: its events, and the canvas's where
-    # there is one.
-    set(exported _main,_malloc,_free,_skiff_web_event,_skiff_loopback_open,_skiff_loopback_begin,_skiff_loopback_next,_skiff_loopback_post,_skiff_loopback_close,_skiff_app_wake,_skiff_app_route,_skiff_app_route_known)
-    if(SKIFF_FRAMEWORK_CANVAS)
-      string(APPEND exported ,_skiff_canvas_pointer,_skiff_canvas_key,_skiff_canvas_text)
-    endif()
-    target_link_options(${target} PRIVATE -fexceptions
-      -sALLOW_MEMORY_GROWTH=1 -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString
-      -sEXPORTED_FUNCTIONS=${exported}
-      -sSTACK_SIZE=4194304)
-    if(APP_SHELL)
-      target_link_options(${target} PRIVATE --shell-file ${APP_SHELL})
-      set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${APP_SHELL})
-    endif()
-  endif()
-endfunction()
-
-# skiff_app_client(target): the program built for a page served live -- its
-# parts that are the browser's own alone (SKIFF_APP_CLIENT): client.js and
-# client.wasm under Emscripten; nothing natively.
-function(skiff_app_client target)
-  target_link_libraries(${target} PRIVATE skiff::framework)
-  set_target_properties(${target} PROPERTIES CXX_STANDARD 26 CXX_SCAN_FOR_MODULES ON)
-  if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
-    set_target_properties(${target} PROPERTIES OUTPUT_NAME client SUFFIX .js)
-    target_link_options(${target} PRIVATE -fexceptions
-      -sALLOW_MEMORY_GROWTH=1 -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString
-      -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_skiff_web_event,_skiff_app_wake
-      -sSTACK_SIZE=1048576)
-  endif()
-endfunction()
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/skiff_app.cmake)
 
 # The framework's own checks, natively: the state a page carries.
 if(PROJECT_IS_TOP_LEVEL AND skiff_framework_has_window AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
@@ -550,4 +513,87 @@ if(NOT SKIFF_FRAMEWORK_APP OR NOT SKIFF_FRAMEWORK_CANVAS)
 endif()
 if(SKIFF_FRAMEWORK_SITE)
   add_subdirectory(site)
+endif()
+
+# ---- Installing it ----
+# The libraries this build made -- the platform services, the window, and
+# skiff.app with what goes with it, where each was built -- with their C++
+# module interface units (a consumer compiles its own binary interfaces of
+# them), an export of them as skiff::<name>, skiff.app's headers and its
+# skiff_app(), and a CMake package that finds what they link again:
+# find_package(skiff-framework), as mux has it.
+#
+# Off unless asked for: an export of a library needs what it links to be
+# installed already. Linked from this build directory -- skiff, its widgets
+# and the rest fetched and compiled here, as the site's build has them --
+# it is a library whose dependencies exist nowhere else, and install(EXPORT)
+# refuses it ("requires target ... that is not in any export set").
+option(SKIFF_FRAMEWORK_INSTALL "Install skiff-framework and its CMake package (what it links installed already)" OFF)
+if(SKIFF_FRAMEWORK_INSTALL)
+  include(GNUInstallDirs)
+  include(CMakePackageConfigHelpers)
+  set(skiff_framework_installed)
+  foreach(target IN ITEMS skiff_framework_services skiff_framework skiff_framework_window
+                          skiff_framework_app_window skiff_framework_page skiff_framework_browser)
+    if(TARGET ${target})
+      list(APPEND skiff_framework_installed ${target})
+    endif()
+  endforeach()
+  install(TARGETS ${skiff_framework_installed}
+    EXPORT skiffFrameworkTargets
+    FILE_SET CXX_MODULES DESTINATION ${CMAKE_INSTALL_LIBDIR}/skiff-framework/modules
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(EXPORT skiffFrameworkTargets
+    NAMESPACE skiff::
+    CXX_MODULES_DIRECTORY modules
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/skiff-framework)
+  if(TARGET skiff_framework)
+    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(FILES cmake/skiff_app.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/skiff-framework)
+  endif()
+
+  # What they link, found again the way this build found it.
+  set(skiff_framework_config "include(CMakeFindDependencyMacro)\n")
+  if(TARGET skiff_framework OR TARGET skiff_framework_window)
+    # skiff::widgets and skiff::ui; skiff itself through them.
+    string(APPEND skiff_framework_config "find_dependency(skiff-widgets 0.1.0)\n")
+  endif()
+  if(TARGET skiff_framework_window)
+    string(APPEND skiff_framework_config
+      "find_dependency(SDL3)\n"
+      "find_dependency(chevron 0.2)\n"
+      "find_dependency(splice)\n")
+  endif()
+  if(TARGET skiff_framework AND (SKIFF_FRAMEWORK_SSR OR SKIFF_FRAMEWORK_NET OR SKIFF_FRAMEWORK_STORE))
+    string(APPEND skiff_framework_config "find_dependency(knot)\n")
+  endif()
+  if(skiff_framework_net_secured)
+    string(APPEND skiff_framework_config "find_dependency(OpenSSL)\n")
+  endif()
+  if(skiff_framework_serves)
+    string(APPEND skiff_framework_config "find_dependency(Boost COMPONENTS asio beast)\n")
+  endif()
+  string(APPEND skiff_framework_config
+    "include(\"\${CMAKE_CURRENT_LIST_DIR}/skiffFrameworkTargets.cmake\")\n")
+  if(TARGET skiff_framework)
+    # skiff_app(), and what it reads of how the framework was built.
+    if(SKIFF_FRAMEWORK_CANVAS)
+      set(skiff_framework_canvas_built ON)
+    else()
+      set(skiff_framework_canvas_built OFF)
+    endif()
+    string(APPEND skiff_framework_config
+      "if(NOT DEFINED SKIFF_FRAMEWORK_CANVAS)\n"
+      "  set(SKIFF_FRAMEWORK_CANVAS ${skiff_framework_canvas_built})\n"
+      "endif()\n"
+      "include(\"\${CMAKE_CURRENT_LIST_DIR}/skiff_app.cmake\")\n")
+  endif()
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/skiff-frameworkConfig.cmake" "${skiff_framework_config}")
+  # And which version it is: find_package(skiff-framework 0.1.0) -- mux's --
+  # passes over a config file that does not say, as one of no version.
+  write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/skiff-frameworkConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/skiff-frameworkConfig.cmake"
+                "${CMAKE_CURRENT_BINARY_DIR}/skiff-frameworkConfigVersion.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/skiff-framework)
 endif()
