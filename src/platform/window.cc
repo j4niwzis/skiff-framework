@@ -534,20 +534,34 @@ int run(App& app, const options& how, const events::kinds& kinds) {
             break;
           // Off screen -- hidden, minimised, covered, suspended (a phone's
           // screen off): no frames, nothing but the connections.
+          // Only the window's own: a notification's window, closed after its
+          // five seconds, says it is hidden as it goes -- an event that comes
+          // once the window is gone, so that it is no longer found as one of
+          // the notifications' (SDL_GetWindowFromEvent gives none) and was
+          // taken for this window's. Off screen, no frame was made again until
+          // the window was shown anew, which a host that never says so (the
+          // window system on seL4) never did: a message came, its notification
+          // went, and the window stood frozen for good (a tester's).
           case sdl::SDL_EVENT_WINDOW_HIDDEN:
           case sdl::SDL_EVENT_WINDOW_MINIMIZED:
           case sdl::SDL_EVENT_WINDOW_OCCLUDED:
+            if (sdl::SDL_GetWindowFromEvent(&event) != window)
+              break;
             on_screen = false;
             hooks::shown_changed(app, false);
             break;
           case sdl::SDL_EVENT_WINDOW_SHOWN:
           case sdl::SDL_EVENT_WINDOW_RESTORED:
+            if (sdl::SDL_GetWindowFromEvent(&event) != window)
+              break;
             on_screen = true;
             hooks::shown_changed(app, true);
             scene.state().invalidateLayout();
             redraw = true;
             break;
           case sdl::SDL_EVENT_WINDOW_EXPOSED:
+            if (sdl::SDL_GetWindowFromEvent(&event) != window)
+              break;
             on_screen = true;
             hooks::shown_changed(app, true);
             scene.state().invalidateLayout();
