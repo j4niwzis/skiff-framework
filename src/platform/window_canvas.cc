@@ -330,7 +330,28 @@ class canvas_target {
       options.fPersistentCache = programs_.get();
       options.fShaderCacheStrategy = skia::GrContextOptions::ShaderCacheStrategy::kBackendBinary;
     }
-    return skia::MakeGL(std::move(interface), options);
+    auto context = skia::MakeGL(std::move(interface), options);
+    if (context) {
+      if (const std::size_t bytes = gpu_cache_bytes(); bytes != 0)
+        context->setResourceCacheLimit(bytes);
+    }
+    return context;
+  }
+  // What Skia keeps on the GPU between frames -- pictures, glyphs, layers --
+  // is 256 MiB by its default: on a board whose graphics memory is less
+  // (the system on seL4's Mali-400: some 48 MiB for its windows) it kept all
+  // of it, and the next buffer found none (mux faulted). SKIFF_GPU_CACHE_MB
+  // says how much; on the system on seL4 (SDL's sel4wm), 16 MiB unless it
+  // says; elsewhere Skia's own (0 here).
+  static std::size_t gpu_cache_bytes() {
+    if (const char* said = std::getenv("SKIFF_GPU_CACHE_MB")) {
+      char* end = nullptr;
+      const unsigned long mib = std::strtoul(said, &end, 10);
+      if (end != said && mib > 0 && mib < 4096)
+        return static_cast<std::size_t>(mib) << 20;
+    }
+    const char* driver = sdl::SDL_GetCurrentVideoDriver();
+    return driver && std::string_view(driver) == "sel4wm" ? std::size_t{16} << 20 : 0;
   }
 #endif
   sdl::SDL_Window* window_;
