@@ -30,7 +30,7 @@ project(skiff_framework VERSION 0.1.0 LANGUAGES CXX)
 if(COMMAND cme_declare_port AND NOT TARGET skiff::skiff)
   cme_declare_port(NAME skiff PROVIDES skiff
     GITHUB_REPOSITORY j4niwzis/skiff
-    GIT_TAG 817a355b263e32ba1b291a6cfc736f65f32dabe8
+    GIT_TAG 9ba80d45b6542028625efb2d5fe9bc4df7c4d429
     VERSION 0.1.0)
 endif()
 
@@ -254,7 +254,7 @@ if(SKIFF_FRAMEWORK_APP)
       NAME skiff-widgets
       PROVIDES skiff-widgets skiff_widgets
       GITHUB_REPOSITORY j4niwzis/skiff-widgets
-      GIT_TAG 54ca3e9c3811f6f3730f75a4eac15d7444bcae96
+      GIT_TAG 87e88fd93d7be088288bdbf81d384ea286284aa0
       VERSION 0.1.0
     )
   endif()
@@ -352,7 +352,7 @@ if(skiff_framework_has_window)
         NAME skiff-widgets
         PROVIDES skiff-widgets skiff_widgets
         GITHUB_REPOSITORY j4niwzis/skiff-widgets
-        GIT_TAG 54ca3e9c3811f6f3730f75a4eac15d7444bcae96
+        GIT_TAG 87e88fd93d7be088288bdbf81d384ea286284aa0
         VERSION 0.1.0
       )
     endif()
