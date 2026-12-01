@@ -254,7 +254,7 @@ if(SKIFF_FRAMEWORK_APP)
       NAME skiff-widgets
       PROVIDES skiff-widgets skiff_widgets
       GITHUB_REPOSITORY j4niwzis/skiff-widgets
-      GIT_TAG 8c73aa2a7e163def4cfc30f4e0f79dd7cec7aba6
+      GIT_TAG bb3d652966550315bbacf15e3c281c98ecc3c00b
       VERSION 0.1.0
     )
   endif()
@@ -352,7 +352,7 @@ if(skiff_framework_has_window)
         NAME skiff-widgets
         PROVIDES skiff-widgets skiff_widgets
         GITHUB_REPOSITORY j4niwzis/skiff-widgets
-        GIT_TAG 8c73aa2a7e163def4cfc30f4e0f79dd7cec7aba6
+        GIT_TAG bb3d652966550315bbacf15e3c281c98ecc3c00b
         VERSION 0.1.0
       )
     endif()
