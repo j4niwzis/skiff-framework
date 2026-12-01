@@ -839,10 +839,23 @@ int run(App& app, const options& how, const events::kinds& kinds) {
       shown_toasts.frame(app.painting());
       // Off screen: no frame -- not the program's either, which marks what
       // is in view as read. Woken only by events and the network.
+      // Off screen, the window itself asked again, once a second, whether it
+      // still is: a host that says a window went (hidden, covered) but never
+      // that it came back -- the window system on seL4 -- left it with no
+      // frame for good, the program frozen from its start (a tester's: no
+      // notification up, nothing but its own window). Shown again as the
+      // window's flags say.
       if (!on_screen) {
-        animating = !shown_toasts.empty();
-        wake_at = std::numeric_limits<double>::infinity();
-        continue;
+        const auto away = sdl::kWindowHidden | sdl::kWindowMinimized | sdl::kWindowOccluded;
+        if ((sdl::SDL_GetWindowFlags(window) & away) != 0) {
+          animating = !shown_toasts.empty();
+          wake_at = detail::now_ms() + 1000.0;
+          continue;
+        }
+        on_screen = true;
+        hooks::shown_changed(app, true);
+        scene.state().invalidateLayout();
+        redraw = true;
       }
       // Not due yet, drawn in software: what the events did is taken into
       // the frame when it is.
