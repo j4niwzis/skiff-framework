@@ -464,6 +464,13 @@ int run(App& app, const options& how, const events::kinds& kinds) {
     // Drawn once, the window kept the old layout, stretched, until a tap
     // asked for another frame (a tester in split screen).
     int frames_after_resize = 0;
+    // Woken once as the loop begins: what other threads said before the
+    // window's events were up -- the network's first changes, a worker's job
+    // done -- was pushed as a wake that SDL, not started yet, never kept.
+    // Nothing woke the window for it after: on a board slow to make its
+    // window, the network was quicker, and the window waited on what had
+    // already come until something else -- a touch -- woke it.
+    hooks::woken(app);
     while (running) {
       if (frames_after_resize > 0) {
         --frames_after_resize;
