@@ -153,6 +153,76 @@ inline video_driver_t video_driver_of(const char* name) {
 }
 
 namespace detail {
+#if __has_include(<SDL3/SDL_sel4wm.h>)
+// The window manager's layers on the system on seL4 (SDL3's sel4wm driver), as
+// planes for the scene's scroll views that ask for one (setUsesLayer): the
+// display engine (DE2) shows each under the window, where the scene leaves it
+// clear, and scrolls it -- a view drawn once into its plane's ring of rows,
+// not again at every step. Made only for that driver; let go before the
+// window is, whatever still holds them (a scroll view keeps its plane).
+class sel4wm_planes final : public skiff::scene::LayerHost {
+  struct plane final : skiff::scene::HostLayer {
+    explicit plane(sdl::SEL4WM_Layer* layer) : fLayer(layer) {}
+    plane(const plane&) = delete;
+    plane& operator=(const plane&) = delete;
+    ~plane() override { release(); }
+    void release() {
+      if (fLayer)
+        sdl::SEL4WM_DestroyLayer(std::exchange(fLayer, nullptr));
+    }
+    void* pixels(std::size_t& rowBytes) override {
+      int pitch = 0;
+      void* const at = fLayer ? sdl::SEL4WM_GetLayerPixels(fLayer, &pitch) : nullptr;
+      rowBytes = pitch > 0 ? static_cast<std::size_t>(pitch) : 0u;
+      return at;
+    }
+    // What changed told: the window manager cleans it from the cache at the
+    // window's next frame, which shows it.
+    void drawn(const skia::SkIRect& rect) override {
+      if (!fLayer)
+        return;
+      const sdl::SDL_Rect changed{rect.fLeft, rect.fTop, rect.width(), rect.height()};
+      sdl::SEL4WM_LayerDrawn(fLayer, &changed);
+    }
+    void show(const skia::SkIRect& place, int fromX, int fromY) override {
+      if (!fLayer)
+        return;
+      if (place.isEmpty()) {
+        sdl::SEL4WM_PlaceLayer(fLayer, 0, 0, 0, 0);  // nothing of it shown
+        return;
+      }
+      sdl::SEL4WM_PlaceLayer(fLayer, place.fLeft, place.fTop, place.width(), place.height());
+      sdl::SEL4WM_ScrollLayer(fLayer, fromX, fromY);
+    }
+    sdl::SEL4WM_Layer* fLayer;
+  };
+
+public:
+  explicit sel4wm_planes(sdl::SDL_Window* window) : fWindow(window) {}
+  sel4wm_planes(const sel4wm_planes&) = delete;
+  sel4wm_planes& operator=(const sel4wm_planes&) = delete;
+  ~sel4wm_planes() override {
+    for (const std::weak_ptr<plane>& made : fMade)
+      if (const auto one = made.lock())
+        one->release();
+  }
+  [[nodiscard]] std::shared_ptr<skiff::scene::HostLayer> makeLayer(int width, int height) override {
+    sdl::SEL4WM_Layer* const layer = sdl::SEL4WM_CreateLayer(fWindow, width, height);
+    if (!layer)
+      return nullptr;  // none left: the view draws into the window
+    sdl::SEL4WM_SetLayerUnder(layer, true);
+    sdl::SEL4WM_SetLayerAlpha(layer, 255, true);
+    auto made = std::make_shared<plane>(layer);
+    std::erase_if(fMade, [](const std::weak_ptr<plane>& one) { return one.expired(); });
+    fMade.push_back(made);
+    return made;
+  }
+
+private:
+  sdl::SDL_Window* fWindow;
+  std::vector<std::weak_ptr<plane>> fMade;
+};
+#endif
 // The named views overflows were told in, each as it was laid out: its row
 // and every row below it, down to the next at its depth.
 template <class Root>
@@ -232,6 +302,18 @@ int run(App& app, const options& how, const events::kinds& kinds) {
     sdl::SDL_Quit();
     return 1;
   }
+#if __has_include(<SDL3/SDL_sel4wm.h>)
+  // On the system on seL4, the window manager's layers as the scroll views'
+  // planes (SKIFF_NO_PLANES: none, every view drawn into the window).
+  std::optional<detail::sel4wm_planes> planes;
+  {
+    const char* const driver = sdl::SDL_GetCurrentVideoDriver();
+    if (driver && std::string_view(driver) == "sel4wm" && !std::getenv("SKIFF_NO_PLANES")) {
+      planes.emplace(window);
+      skiff::scene::layerHost() = &*planes;
+    }
+  }
+#endif
   hooks::dialogs_over(app, window, kinds);
   // Pictures pasted, each in a file of its own.
   clipboard::paster paste;
@@ -1244,6 +1326,11 @@ int run(App& app, const options& how, const events::kinds& kinds) {
     sdl::SDL_RemoveEventWatch(&background_watch::seen, &app);
     hooks::closing(app);
   }
+#if __has_include(<SDL3/SDL_sel4wm.h>)
+  // the layers let go while their window is there
+  skiff::scene::layerHost() = nullptr;
+  planes.reset();
+#endif
   sdl::SDL_DestroyWindow(window);
   sdl::SDL_Quit();
   return result;

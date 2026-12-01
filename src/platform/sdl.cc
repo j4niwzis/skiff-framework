@@ -8,6 +8,12 @@
 module;
 
 #include <SDL3/SDL.h>
+#if __has_include(<SDL3/SDL_sel4wm.h>)
+// The system on seL4's SDL (its sel4wm driver): a window's layers, which the
+// display engine (DE2) composes and scrolls -- planes for skiff's scroll views
+// (skiff.platform.window gives them to the scene).
+#include <SDL3/SDL_sel4wm.h>
+#endif
 #ifdef SDL_PLATFORM_ANDROID
 // The SDL fork's: the field typed into told to Android's input method, and
 // what it made of it taken (src/core/android/native/input.cpp).
@@ -156,6 +162,17 @@ using ::SDL_WaitEvent;
 using ::SDL_WaitEventTimeout;
 using ::SDL_WasInit;
 using ::SDL_Window;
+#if __has_include(<SDL3/SDL_sel4wm.h>)
+using ::SEL4WM_CreateLayer;
+using ::SEL4WM_DestroyLayer;
+using ::SEL4WM_GetLayerPixels;
+using ::SEL4WM_Layer;
+using ::SEL4WM_LayerDrawn;
+using ::SEL4WM_PlaceLayer;
+using ::SEL4WM_ScrollLayer;
+using ::SEL4WM_SetLayerAlpha;
+using ::SEL4WM_SetLayerUnder;
+#endif
 using ::SDL_WindowFlags;
 using ::SDL_free;
 
