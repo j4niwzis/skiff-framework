@@ -30,7 +30,7 @@ project(skiff_framework VERSION 0.1.0 LANGUAGES CXX)
 if(COMMAND cme_declare_port AND NOT TARGET skiff::skiff)
   cme_declare_port(NAME skiff PROVIDES skiff
     GITHUB_REPOSITORY j4niwzis/skiff
-    GIT_TAG 4fc12ee813494be086c3a1eb67ce73fbb04346c8
+    GIT_TAG deb4a0d08c4ad7810e506f1185abe9d9af8f6c2c
     VERSION 0.1.0)
 endif()
 
@@ -254,7 +254,7 @@ if(SKIFF_FRAMEWORK_APP)
       NAME skiff-widgets
       PROVIDES skiff-widgets skiff_widgets
       GITHUB_REPOSITORY j4niwzis/skiff-widgets
-      GIT_TAG f001f13a097b983477506d88062114bee0e6bdd4
+      GIT_TAG bbeb171e687ef4ffc0fb1ead1f50eb369fc9441b
       VERSION 0.1.0
     )
   endif()
@@ -279,7 +279,7 @@ if(SKIFF_FRAMEWORK_APP)
     if(COMMAND cme_declare_port AND NOT TARGET knot)
       cme_declare_port(NAME knot PROVIDES knot
         GITHUB_REPOSITORY j4niwzis/knot
-        GIT_TAG 8dc96aa3051370ff3fe873d7b3dd5edf3ef0c411
+        GIT_TAG 6a5660a0b26a28e1a1e63df863bc0916e73faeeb
         LICENSE AGPL-3.0-only)
     endif()
     if(NOT TARGET knot)
@@ -333,7 +333,7 @@ if(skiff_framework_has_window)
     if(COMMAND cme_declare_port)
       cme_declare_port(NAME chevron PROVIDES chevron
         GITHUB_REPOSITORY j4niwzis/chevron
-        GIT_TAG 8fe6b2305f1904c1f542c8692b29f9725e7f4a2d
+        GIT_TAG d651212b203a4ab70d9c5a51e1b7fe4bd4749b9d
         VERSION 0.2
         LICENSE AGPL-3.0-only
         TARGETS chevron)
@@ -352,7 +352,7 @@ if(skiff_framework_has_window)
         NAME skiff-widgets
         PROVIDES skiff-widgets skiff_widgets
         GITHUB_REPOSITORY j4niwzis/skiff-widgets
-        GIT_TAG f001f13a097b983477506d88062114bee0e6bdd4
+        GIT_TAG bbeb171e687ef4ffc0fb1ead1f50eb369fc9441b
         VERSION 0.1.0
       )
     endif()
