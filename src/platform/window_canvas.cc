@@ -230,6 +230,7 @@ class canvas_target {
           height_ = shown->h;
           direct_ = surface_ != nullptr;
           fresh_ = true;
+          presents_fresh_ = true;
         }
         if (direct_)
           return surface_.get();
@@ -280,12 +281,25 @@ class canvas_target {
 
   // What was drawn, shown: where the window keeps its pixels, only the
   // parts said -- all of it where none are.
+  //
+  // Only what changed is in the window's pixels anew, but a driver may show
+  // them through buffers of its own, turn about (the system on seL4's
+  // sel4wm: its scanout buffers, the window's pixels copied into the next at
+  // each update). Given only this frame's parts, the buffer shown next held
+  // the frame before last there: a message sent stood in the timeline and
+  // out of it, its text in the field and not, as the caret blinked -- each
+  // blink a present of the caret alone, into the other buffer. So each
+  // present says what changed over the last few presents too, as many as
+  // such a driver has buffers; one of them whole, all of it.
   void present(std::span<const skia::SkIRect> parts = {}) {
     if (!surface_)
       return;
     if (direct_) {
+      if (std::exchange(presents_fresh_, false))
+        presented_.clear();
       if (parts.empty()) {
         sdl::SDL_UpdateWindowSurface(window_);
+        this->presented(std::nullopt);
         return;
       }
       std::vector<sdl::SDL_Rect> rects;
@@ -295,7 +309,23 @@ class canvas_target {
           rects.push_back(sdl::SDL_Rect{one.fLeft, one.fTop, one.width(), one.height()});
       if (rects.empty())
         return;
-      sdl::SDL_UpdateWindowSurfaceRects(window_, rects.data(), static_cast<int>(rects.size()));
+      // What the buffers turned through since hold of it: what each of the
+      // last presents changed; one whole, or none known yet, all of it.
+      std::vector<sdl::SDL_Rect> shown = rects;
+      bool whole = presented_.size() + 1 < kTurnedBuffers;
+      for (const auto& before : presented_) {
+        if (!before) {
+          whole = true;
+          break;
+        }
+        shown.insert(shown.end(), before->begin(), before->end());
+      }
+      this->presented(std::move(rects));
+      if (whole) {
+        sdl::SDL_UpdateWindowSurface(window_);
+        return;
+      }
+      sdl::SDL_UpdateWindowSurfaceRects(window_, shown.data(), static_cast<int>(shown.size()));
       return;
     }
 #if defined(SK_GANESH)
@@ -369,6 +399,18 @@ class canvas_target {
   void* shown_pixels_ = nullptr;
   bool direct_ = false;
   bool fresh_ = true;
+  // The buffers a driver may turn through behind the window's pixels; and
+  // what the last presents changed -- each, or all of it (nullopt) --
+  // newest last, as many as there are of those buffers but one.
+  static constexpr std::size_t kTurnedBuffers = 3;
+  std::deque<std::optional<std::vector<sdl::SDL_Rect>>> presented_;
+  // The window's pixels new: what the presents changed before, gone with them.
+  bool presents_fresh_ = true;
+  void presented(std::optional<std::vector<sdl::SDL_Rect>> rects) {
+    presented_.push_back(std::move(rects));
+    while (presented_.size() + 1 > kTurnedBuffers)
+      presented_.pop_front();
+  }
 };
 
 }  // namespace detail

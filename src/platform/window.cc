@@ -36,35 +36,58 @@ namespace skiff::platform::window::detail {
 // made once, each waiting at `start` for a frame, playing its band, and
 // meeting the frame's thread at `done`. Stopped where it is destroyed: each
 // told to stop, then woken at `start` to see it (and joined, as jthreads).
+// Met at each frame through a lock and a condition, a round counted, not
+// through std::barrier: on the system on seL4 a frame's rendezvous was
+// lost now and then -- the frame loop waiting in the barrier for good, the
+// whole window frozen, the cursor with it, and more often the more frames
+// were played in bands (partial redraw off: every one of them).
 class band_team {
 public:
-  explicit band_team(unsigned size) : fSize(size), fStart(size + 1), fDone(size + 1) {
+  explicit band_team(unsigned size) : fSize(size) {
     fWorkers.reserve(size);
     for (unsigned band = 0; band < size; ++band)
-      fWorkers.emplace_back([this, band](std::stop_token stop) {
+      fWorkers.emplace_back([this, band] {
+        std::uint64_t played = 0;
         for (;;) {
-          fStart.arrive_and_wait();
-          if (stop.stop_requested())
-            return;
+          {
+            std::unique_lock held(fLock);
+            fWake.wait(held, [&] { return fStopping || fRound != played; });
+            if (fStopping)
+              return;
+            played = fRound;
+          }
           playBand(band);
-          fDone.arrive_and_wait();
+          {
+            const std::lock_guard held(fLock);
+            if (++fFinished == fSize)
+              fAllDone.notify_one();
+          }
         }
       });
   }
   band_team(const band_team &) = delete;
   band_team &operator=(const band_team &) = delete;
   ~band_team() {
-    for (std::jthread &worker : fWorkers)
-      worker.request_stop();
-    fStart.arrive_and_wait();
+    {
+      const std::lock_guard held(fLock);
+      fStopping = true;
+    }
+    fWake.notify_all();
+    fWorkers.clear();  // joined
   }
   // The recording played into the pixels, every band of it, before this
   // returns.
   void play(const skia::SkPixmap &pixels, const skia::SkPicture &picture) {
-    fPixels = &pixels;
-    fPicture = &picture;
-    fStart.arrive_and_wait();
-    fDone.arrive_and_wait();
+    {
+      const std::lock_guard held(fLock);
+      fPixels = &pixels;
+      fPicture = &picture;
+      fFinished = 0;
+      ++fRound;
+    }
+    fWake.notify_all();
+    std::unique_lock held(fLock);
+    fAllDone.wait(held, [&] { return fFinished == fSize; });
   }
 
 private:
@@ -85,8 +108,12 @@ private:
   const skia::SkPixmap *fPixels = nullptr;
   const skia::SkPicture *fPicture = nullptr;
   // Said before the workers: they are joined first, while these still are.
-  std::barrier<> fStart;
-  std::barrier<> fDone;
+  std::mutex fLock;
+  std::condition_variable fWake;
+  std::condition_variable fAllDone;
+  std::uint64_t fRound = 0;
+  unsigned fFinished = 0;
+  bool fStopping = false;
   std::vector<std::jthread> fWorkers;
 };
 } // namespace skiff::platform::window::detail
@@ -1170,7 +1197,13 @@ int run(App& app, const options& how, const events::kinds& kinds) {
         float area = 0.0f;
         for (const skia::SkRect& piece : pieces)
           area += piece.width() * piece.height();
-        const unsigned team_size = std::min(4u, std::max(1u, std::thread::hardware_concurrency()));
+        // SKIFF_BANDS: as many bands at most (1: none, played straight in).
+        static const unsigned most_bands = [] {
+          const char *said = std::getenv("SKIFF_BANDS");
+          const int asked = said ? std::atoi(said) : 0;
+          return asked > 0 ? static_cast<unsigned>(asked) : 4u;
+        }();
+        const unsigned team_size = std::min(most_bands, std::max(1u, std::thread::hardware_concurrency()));
         skia::SkPixmap pixels;
         // Not in bands while something blurs what is under it, live, in what
         // is repainted: at a band's edge it would not see the band beside it.
