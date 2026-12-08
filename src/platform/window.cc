@@ -244,6 +244,22 @@ public:
     fMade.push_back(made);
     return made;
   }
+  [[nodiscard]] bool canCommitLayers() const override { return fWindow != nullptr; }
+  bool commitLayers() override {
+    if (!fWindow)
+      return false;
+    if (!sdl::SEL4WM_Commit(fWindow))
+      return false;
+    const std::uint32_t committed = sdl::SEL4WM_LastCommit(fWindow);
+    const std::uint64_t until = sdl::SDL_GetTicksNS() + 50'000'000ull;
+    while (committed != 0 && static_cast<std::int32_t>(sdl::SEL4WM_ShownCommit(fWindow) - committed) < 0 &&
+           sdl::SDL_GetTicksNS() < until) {
+      sdl::SDL_PumpEvents();
+      if (static_cast<std::int32_t>(sdl::SEL4WM_ShownCommit(fWindow) - committed) < 0)
+        sdl::SDL_Delay(1);
+    }
+    return true;
+  }
 
 private:
   sdl::SDL_Window* fWindow;
@@ -1021,8 +1037,36 @@ int run(App& app, const options& how, const events::kinds& kinds) {
       // Frames go on while a notification is up: it goes when its time is.
       animating = frame.fWantsAnotherFrame || !shown_toasts.empty();
       wake_at = frame.fWakeAtMs;
-      if (frame.fDamage.isEmpty() && !redraw)
+      const auto plane_syncs = std::exchange(skiff::scene::planeSyncs(), {});
+      bool planes_synced = false;
+      if (!plane_syncs.empty() && skiff::scene::layerHost() != nullptr) {
+        for (const auto& one : plane_syncs) {
+          if (one.sync != nullptr && skiff::scene::work::entry(one.node) != nullptr) {
+            if (one.sync(one.target, app.painting(), scale))
+              planes_synced = true;
+            else
+              redraw = true;
+          }
+        }
+      }
+      if (frame.fDamage.isEmpty() && !redraw) {
+        if (planes_synced) {
+          const double shown_at = detail::now_ms();
+          if (skiff::scene::layerHost() != nullptr && skiff::scene::layerHost()->commitLayers()) {
+            presented_at = detail::now_ms();
+            phase_ms = {events_done - frame_began, app_done - events_done, ticked - app_done,  laid_out - ticked,
+                        damage_found - laid_out,   shown_at - damage_found, presented_at - shown_at};
+            static const bool slow_traced = std::getenv("MUX_TRACE_FRAMES") != nullptr;
+            if (slow_traced && presented_at - frame_began > 20.0)
+              std::println(std::cerr,
+                           "[slow] {:.1f} ms | events {:.1f}  app {:.1f}  tick {:.1f}  layout {:.1f}  damage {:.1f}  "
+                           "draw {:.1f}  present {:.1f}",
+                           presented_at - frame_began, phase_ms[0], phase_ms[1], phase_ms[2], phase_ms[3],
+                           phase_ms[4], phase_ms[5], phase_ms[6]);
+          }
+        }
         continue;
+      }
       const bool whole = std::exchange(redraw, false);
       skia::SkSurface* surface = target.surface();
       if (!surface)
@@ -1281,9 +1325,23 @@ int run(App& app, const options& how, const events::kinds& kinds) {
           // frame, twice its pixels at every frame of an animation.
           skia::SkPaint copy;
           copy.setBlendMode(skia::SkBlendMode::kSrc);
-          canvas->drawImage(kept_frame->makeImageSnapshot(), 0.0f, 0.0f, skia::SkSamplingOptions(), &copy);
+          const auto snap = kept_frame->makeImageSnapshot();
+          const bool overlays_on = hooks::frames(app).flash_redraws || hooks::frames(app).show_fps;
+          const auto gl_rects = target.prepare_gl_damage(changed, whole || fresh || show_all || overlays_on);
+          if (gl_rects) {
+            for (const skia::SkIRect& r : *gl_rects) {
+              canvas->save();
+              canvas->clipRect(skia::SkRect::MakeLTRB(static_cast<float>(r.fLeft), static_cast<float>(r.fTop),
+                                                      static_cast<float>(r.fRight), static_cast<float>(r.fBottom)));
+              canvas->drawImage(snap, 0.0f, 0.0f, skia::SkSamplingOptions(), &copy);
+              canvas->restore();
+            }
+          } else {
+            canvas->drawImage(snap, 0.0f, 0.0f, skia::SkSamplingOptions(), &copy);
+          }
         }
       } else {
+        (void)target.prepare_gl_damage({}, true);
         kept_frame = nullptr;
         kept_frame_for = nullptr;
         canvas->clear(how.transparent ? skia::SkColor{0} : skia::colorSetARGB(255, 24, 27, 30));

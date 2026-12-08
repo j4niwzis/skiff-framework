@@ -201,6 +201,7 @@ class canvas_target {
     }
     width_ = height_ = 0;
     fresh_ = true;
+    gl_damage_fresh_ = true;
 #endif
   }
 
@@ -246,6 +247,7 @@ class canvas_target {
       return surface_.get();
     width_ = width;
     height_ = height;
+    gl_damage_fresh_ = true;
     surface_.reset();
     if (width <= 0 || height <= 0)
       return nullptr;
@@ -278,6 +280,109 @@ class canvas_target {
   // and whether they are new since last asked -- to be painted whole.
   [[nodiscard]] bool keeps_pixels() const noexcept { return direct_; }
   [[nodiscard]] bool take_fresh() noexcept { return std::exchange(fresh_, false); }
+
+  // On OpenGL with sel4wm: compute the 16x16-aligned damage rectangles needed
+  // for the current rotating backbuffer (using SEL4WM_GL_GetBufferAge and the
+  // history of recent frames), pass them to SEL4WM_GL_SetDamage, and return
+  // them so the caller only blits those tiles from kept_frame. Returns nullopt
+  // when the full frame must be blitted.
+  std::optional<std::vector<skia::SkIRect>> prepare_gl_damage(std::span<const skia::SkIRect> parts, bool full) {
+#if defined(SK_GANESH) && __has_include(<SDL3/SDL_sel4wm.h>)
+    if (!context_ || direct_)
+      return std::nullopt;
+    static const bool is_sel4wm = [] {
+      const char* driver = sdl::SDL_GetCurrentVideoDriver();
+      return driver && std::string_view(driver) == "sel4wm";
+    }();
+    if (!is_sel4wm)
+      return std::nullopt;
+    if (std::exchange(gl_damage_fresh_, false))
+      gl_presented_.clear();
+    const int w = width_, h = height_;
+    if (w <= 0 || h <= 0)
+      return std::nullopt;
+    auto align_tile = [w, h](const skia::SkIRect& r) -> skia::SkIRect {
+      const int x0 = std::max(0, r.fLeft & ~15);
+      const int y0 = std::max(0, r.fTop & ~15);
+      const int x1 = std::min(w, (r.fRight + 15) & ~15);
+      const int y1 = std::min(h, (r.fBottom + 15) & ~15);
+      return x1 > x0 && y1 > y0 ? skia::SkIRect::MakeLTRB(x0, y0, x1, y1) : skia::SkIRect::MakeEmpty();
+    };
+    auto join_irect = [](const skia::SkIRect& a, const skia::SkIRect& b) -> skia::SkIRect {
+      return skia::SkIRect::MakeLTRB(std::min(a.fLeft, b.fLeft), std::min(a.fTop, b.fTop),
+                                     std::max(a.fRight, b.fRight), std::max(a.fBottom, b.fBottom));
+    };
+    std::vector<skia::SkIRect> current;
+    if (!full && !parts.empty()) {
+      current.reserve(parts.size());
+      for (const skia::SkIRect& p : parts) {
+        const skia::SkIRect aligned = align_tile(p);
+        if (!aligned.isEmpty())
+          current.push_back(aligned);
+      }
+    }
+    const int age = sdl::SEL4WM_GL_GetBufferAge(window_);
+    bool do_full = full || current.empty() || age <= 0 || static_cast<std::size_t>(age - 1) > gl_presented_.size();
+    std::vector<skia::SkIRect> combined;
+    if (!do_full) {
+      combined = current;
+      const std::size_t need = static_cast<std::size_t>(age - 1);
+      for (std::size_t i = gl_presented_.size() - need; i < gl_presented_.size(); ++i) {
+        if (!gl_presented_[i]) {
+          do_full = true;
+          break;
+        }
+        combined.insert(combined.end(), gl_presented_[i]->begin(), gl_presented_[i]->end());
+      }
+    }
+    if (full || current.empty())
+      gl_presented_.push_back(std::nullopt);
+    else
+      gl_presented_.push_back(std::move(current));
+    while (gl_presented_.size() > 4)
+      gl_presented_.pop_front();
+    if (do_full) {
+      sdl::SEL4WM_GL_SetDamage(window_, nullptr, 0);
+      return std::nullopt;
+    }
+    std::vector<skia::SkIRect> merged;
+    for (const skia::SkIRect& r : combined) {
+      bool joined = false;
+      for (skia::SkIRect& m : merged) {
+        if (r.fLeft <= m.fRight && r.fRight >= m.fLeft && r.fTop <= m.fBottom && r.fBottom >= m.fTop) {
+          m = join_irect(m, r);
+          joined = true;
+          break;
+        }
+      }
+      if (!joined)
+        merged.push_back(r);
+    }
+    if (merged.size() > 16) {
+      skia::SkIRect bbox = merged.front();
+      for (std::size_t i = 1; i < merged.size(); ++i)
+        bbox = join_irect(bbox, merged[i]);
+      merged = {bbox};
+    }
+    long long area = 0;
+    for (const skia::SkIRect& r : merged)
+      area += static_cast<long long>(r.width()) * r.height();
+    if (area * 100 >= static_cast<long long>(w) * h * 85) {
+      sdl::SEL4WM_GL_SetDamage(window_, nullptr, 0);
+      return std::nullopt;
+    }
+    std::vector<sdl::SDL_Rect> sdl_rects;
+    sdl_rects.reserve(merged.size());
+    for (const skia::SkIRect& r : merged)
+      sdl_rects.push_back(sdl::SDL_Rect{r.fLeft, r.fTop, r.width(), r.height()});
+    sdl::SEL4WM_GL_SetDamage(window_, sdl_rects.data(), static_cast<int>(sdl_rects.size()));
+    return merged;
+#else
+    (void)parts;
+    (void)full;
+    return std::nullopt;
+#endif
+  }
 
   // What was drawn, shown: where the window keeps its pixels, only the
   // parts said -- all of it where none are.
@@ -399,6 +504,8 @@ class canvas_target {
   void* shown_pixels_ = nullptr;
   bool direct_ = false;
   bool fresh_ = true;
+  bool gl_damage_fresh_ = true;
+  std::deque<std::optional<std::vector<skia::SkIRect>>> gl_presented_;
   // The buffers a driver may turn through behind the window's pixels; and
   // what the last presents changed -- each, or all of it (nullopt) --
   // newest last, as many as there are of those buffers but one.
