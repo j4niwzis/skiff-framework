@@ -9,9 +9,35 @@ export namespace skiff::platform::fibers {
 struct forced_unwind {};
 class fiber;
 namespace detail {
+// A stack's bytes, from and to a multiple of 16: what the compiled code takes
+// every frame to stand on. Emscripten allocates to 8, so every other fiber ran
+// on frames 8 off, where the code reaches a field by or-ing its offset in: the
+// C library's write to stderr took its empty buffer for the text, and wrote
+// nothing for good -- a login's first log line, the network's thread never
+// back from it, the page's own thread drowned in what it was asked to write.
+class aligned_stack {
+public:
+  static constexpr std::size_t kAlign = 16;
+  explicit aligned_stack(std::size_t size) : room_(rounded(size) + kAlign - 1), size_(rounded(size)) {
+    void *at = room_.data();
+    std::size_t left = room_.size();
+    data_ = std::align(kAlign, size_, at, left);
+  }
+  aligned_stack(const aligned_stack &) = delete;
+  aligned_stack &operator=(const aligned_stack &) = delete;
+  [[nodiscard]] void *data() const { return data_; }
+  [[nodiscard]] std::size_t size() const { return size_; }
+
+private:
+  static constexpr std::size_t rounded(std::size_t size) { return (size + kAlign - 1) / kAlign * kAlign; }
+  std::vector<std::byte> room_;
+  std::size_t size_;
+  void *data_ = nullptr;
+};
 struct state {
   emscripten_fiber_t context{};
-  std::vector<std::byte> stack, saved;
+  aligned_stack stack;
+  std::vector<std::byte> saved;
   std::weak_ptr<state> caller;
   bool finished = false, cancel = false;
   explicit state(std::size_t size) : stack(size), saved(size) {}
