@@ -173,6 +173,10 @@ EM_JS(void, skiffBrowserZoom, (float zoom), {
   root.style.zoom = zoom;root.style.width = (100/zoom)+'%';root.style.height = (100/zoom)+'%';
 });
 EM_JS(float, skiffBrowserScroll, (unsigned handle), {return Module.skiffDom.els[handle]?.scrollTop || 0;});
+EM_JS(float, skiffBrowserScrollEnd, (unsigned handle), {
+  const el = Module.skiffDom.els[handle];
+  return el ? Math.max(0,el.scrollHeight-el.clientHeight) : 0;
+});
 // clang-format on
 
 export namespace skiff::platform::browser {
@@ -232,7 +236,7 @@ template <class App> int run(App &app, const window::options &how, const events:
     if (visible) {
       const float zoom = static_cast<float>(std::max(1, hooks::interface_scale(app))) / 100.0f;
       skiffBrowserZoom(zoom);
-      mirror.readScrolled(scene.root(), [](web::dom::Handle handle) { return skiffBrowserScroll(handle); });
+      mirror.readScrolled(scene.root(), [](web::dom::Handle handle) { return std::pair(skiffBrowserScroll(handle), skiffBrowserScrollEnd(handle)); });
       hooks::before_frame(app);
       scene.update(emscripten_get_now());
       scene::pixelScale() = skiffBrowserScale() * zoom;
