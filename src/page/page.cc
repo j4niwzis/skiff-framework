@@ -412,6 +412,7 @@ template <class App> int run(App &app, const window::options &how, const events:
       }
       const double laid_skiff = detail::now_ms();
       mirror.sync(scene.root());
+      (void)scene.finishFrame();  // the next walks go to what is marked after it
       for (const std::string &one : mirror.takeNotNative())
         std::println(std::cerr, "[mirror] not native: {}", one);
       const double mirrored = detail::now_ms();

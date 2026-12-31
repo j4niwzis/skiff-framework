@@ -242,6 +242,10 @@ template <class App> int run(App &app, const window::options &how, const events:
       scene::pixelScale() = skiffBrowserScale() * zoom;
       scene.layoutIfNeeded(skia::SkRect::MakeWH(skiffBrowserWidth() / zoom, skiffBrowserHeight() / zoom));
       mirror.sync(scene.root());
+      // The frame done: what was marked in it is written, and the next walks
+      // -- the tick's, the layout's, the mirror's -- go to what is marked
+      // after it alone. Never said here, each went everywhere at every frame.
+      (void)scene.finishFrame();
       skiffBrowserSelection();
       if (auto copied = std::exchange(scene::hostWork().copied, std::nullopt)) {
         const auto &rich = scene::clipboardRichText();
