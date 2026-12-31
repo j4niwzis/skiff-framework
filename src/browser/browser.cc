@@ -174,7 +174,10 @@ EM_JS(void, skiffBrowserZoom, (float zoom), {
   if (Module.skiffBrowserZoom === zoom) return;
   Module.skiffBrowserZoom = zoom;
   const root = document.getElementById('skiff') || document.body;
-  root.style.zoom = zoom;root.style.width = (100/zoom)+'%';root.style.height = (100/zoom)+'%';
+  // All of the page at any zoom: a share is of the page as it is, not zoomed.
+  // Made larger by as much as the zoom made it smaller, it was two thirds of
+  // the window at 150%, and a third past its edges at 75%.
+  root.style.zoom = zoom;root.style.width = '100%';root.style.height = '100%';
 });
 // Until the browser's next frame: what is written then is shown in it. Slept
 // for 16 ms after each frame's work instead, no two frames came as far apart,
