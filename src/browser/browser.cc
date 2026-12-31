@@ -202,10 +202,16 @@ EM_ASYNC_JS(void, skiffBrowserFrame, (), {
     late = setTimeout(end, 100);
   });
 });
-EM_JS(float, skiffBrowserScroll, (unsigned handle), {return Module.skiffDom.els[handle]?.scrollTop || 0;});
+// How far an element is scrolled, and how far it goes: down, or along for a
+// line moved sideways (as the mirror writes one).
+EM_JS(float, skiffBrowserScroll, (unsigned handle), {
+  const el = Module.skiffDom.els[handle];
+  return el ? (el.style.overflowX === 'auto' ? el.scrollLeft : el.scrollTop) || 0 : 0;
+});
 EM_JS(float, skiffBrowserScrollEnd, (unsigned handle), {
   const el = Module.skiffDom.els[handle];
-  return el ? Math.max(0,el.scrollHeight-el.clientHeight) : 0;
+  if (!el) return 0;
+  return Math.max(0,el.style.overflowX === 'auto' ? el.scrollWidth-el.clientWidth : el.scrollHeight-el.clientHeight);
 });
 // clang-format on
 
