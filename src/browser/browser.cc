@@ -19,8 +19,9 @@ import skiff.platform.clipboard;
 namespace skiff::platform::browser::detail {
 struct pointer {
   web::dom::Handle element;
-  int action, button;
-  float x, y;
+  int action, button;  // down, moved, lifted, or taken by the browser (1 to 4)
+  float x, y;          // in the element
+  float across, down;  // on the page
 };
 struct edit { web::dom::Handle element; std::string text; };
 struct selection { web::dom::Handle element; std::size_t anchor, caret; };
@@ -31,8 +32,8 @@ struct key { web::dom::Handle element; std::uint16_t code; unsigned modifiers; b
 using event = std::variant<pointer, edit, selection, key, files, file_error>;
 inline std::deque<event> events;
 }
-extern "C" EMSCRIPTEN_KEEPALIVE void skiff_browser_pointer(unsigned element, int action, float x, float y, int button) {
-  skiff::platform::browser::detail::events.emplace_back(skiff::platform::browser::detail::pointer{element, action, button, x, y});
+extern "C" EMSCRIPTEN_KEEPALIVE void skiff_browser_pointer(unsigned element, int action, float x, float y, int button, float across, float down) {
+  skiff::platform::browser::detail::events.emplace_back(skiff::platform::browser::detail::pointer{element, action, button, x, y, across, down});
 }
 extern "C" EMSCRIPTEN_KEEPALIVE void skiff_browser_input(unsigned element, const char *text) {
   skiff::platform::browser::detail::events.emplace_back(skiff::platform::browser::detail::edit{element, text});
@@ -63,14 +64,17 @@ EM_JS(void, skiffBrowserInstall, (const char *css), {
     const el = held || node(e.target);if (!el) return;
     if (action === 1) held = el;
     const r = el.getBoundingClientRect(), zoom = Module.skiffBrowserZoom || 1;
-    Module.ccall('skiff_browser_pointer',null,['number','number','number','number','number'],
-      [Number(el.dataset.skiffH),action,(e.clientX-r.left)/zoom,(e.clientY-r.top)/zoom,e.button+1]);
-    if (action === 3) held = null;
+    Module.ccall('skiff_browser_pointer',null,['number','number','number','number','number','number','number'],
+      [Number(el.dataset.skiffH),action,(e.clientX-r.left)/zoom,(e.clientY-r.top)/zoom,e.button+1,e.clientX/zoom,e.clientY/zoom]);
+    if (action >= 3) held = null;
   };
   document.addEventListener('pointerdown',e => point(e,1));
   document.addEventListener('pointermove',e => point(e,2));
   document.addEventListener('pointerup',e => point(e,3));
-  document.addEventListener('pointercancel',e => {point(e,3);held = null;});
+  // Taken by the browser, to scroll by: given up, not lifted -- and its place
+  // is always the page's corner. Told as a lift there, a chat scrolled up was
+  // a swipe across all of it, and its info opened.
+  document.addEventListener('pointercancel',e => {point(e,4);held = null;});
   // Nor is a picture or a link carried off by the browser, a ghost of it
   // under the pointer: the drag is the program's.
   document.addEventListener('dragstart',e => {if (!field(e.target)) e.preventDefault();});
@@ -218,6 +222,7 @@ template <class App> int run(App &app, const window::options &how, const events:
   skiffBrowserInstall(css.c_str());
   hooks::dialogs_over(app, static_cast<sdl::SDL_Window *>(nullptr), kinds);
   mirror::Mirror mirror;
+  mirror::HeldPointer held;
   scene::InputRouter router;
   const std::array layers{scene::InputRouter::Layer{scene.handle(), false}};
   router.setLayers(layers);
@@ -245,14 +250,25 @@ template <class App> int run(App &app, const window::options &how, const events:
           (void)mirror.keyed(scene, key.element, scene::key::down{scene::Key{key.code}, held, key.repeated});
         },
         [&](const detail::pointer &point) {
-          if (const auto at = mirror.toScene(point.element, point.x, point.y)) {
+          const auto page = skia::SkPoint::Make(point.across, point.down);
+          if (point.action == 4) {
+            held.letGo();
+            router.pointer(scene::pointer::cancel{});
+            return;
+          }
+          const auto still = point.action == 1 ? std::nullopt : held.at(page);
+          if (const auto at = still ? still : mirror.toScene(point.element, point.x, point.y)) {
             switch (point.action) {
-              case 1: router.pointer(scene::pointer::down{at->fX, at->fY, point.button}); break;
+              case 1:
+                held.down(*at, page);
+                router.pointer(scene::pointer::down{at->fX, at->fY, point.button});
+                break;
               case 2: router.pointer(scene::pointer::move{at->fX, at->fY}); break;
               case 3: router.pointer(scene::pointer::up{at->fX, at->fY, point.button}); break;
               default: break;
             }
           }
+          if (point.action == 3) held.letGo();
         }}, event);
       hooks::after_event(app);
     }
