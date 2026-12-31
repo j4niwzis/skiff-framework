@@ -168,9 +168,29 @@ EM_JS(float, skiffBrowserHeight, (), {return innerHeight;});
 EM_JS(float, skiffBrowserScale, (), {return devicePixelRatio || 1;});
 EM_JS(int, skiffBrowserVisible, (), {return document.visibilityState !== 'hidden';});
 EM_JS(void, skiffBrowserZoom, (float zoom), {
+  if (Module.skiffBrowserZoom === zoom) return;
   Module.skiffBrowserZoom = zoom;
   const root = document.getElementById('skiff') || document.body;
   root.style.zoom = zoom;root.style.width = (100/zoom)+'%';root.style.height = (100/zoom)+'%';
+});
+// Until the browser's next frame: what is written then is shown in it. Slept
+// for 16 ms after each frame's work instead, no two frames came as far apart,
+// and what moves was shown at uneven steps, some of the browser's frames with
+// nothing new. A page hidden meanwhile has no frames: not waited for longer
+// than a tenth of a second.
+EM_ASYNC_JS(void, skiffBrowserFrame, (), {
+  await new Promise(done => {
+    let over = false, frame = 0, late = 0;
+    const end = () => {
+      if (over) return;
+      over = true;
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+      done();
+    };
+    frame = requestAnimationFrame(end);
+    late = setTimeout(end, 100);
+  });
 });
 EM_JS(float, skiffBrowserScroll, (unsigned handle), {return Module.skiffDom.els[handle]?.scrollTop || 0;});
 EM_JS(float, skiffBrowserScrollEnd, (unsigned handle), {
@@ -253,7 +273,8 @@ template <class App> int run(App &app, const window::options &how, const events:
       }
       for (auto &link : std::exchange(scene::hostWork().links, {})) hooks::open_link(app, std::move(link));
     }
-    emscripten_sleep(visible ? 16 : 100);
+    if (visible) skiffBrowserFrame();
+    else emscripten_sleep(100);
   }
   hooks::closing(app);
   sdl::SDL_Quit();
