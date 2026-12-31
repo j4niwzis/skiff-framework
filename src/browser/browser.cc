@@ -206,12 +206,12 @@ EM_ASYNC_JS(void, skiffBrowserFrame, (), {
 // line moved sideways (as the mirror writes one).
 EM_JS(float, skiffBrowserScroll, (unsigned handle), {
   const el = Module.skiffDom.els[handle];
-  return el ? (el.style.overflowX === 'auto' ? el.scrollLeft : el.scrollTop) || 0 : 0;
+  return el ? (el.style?.overflowX === 'auto' ? el.scrollLeft : el.scrollTop) || 0 : 0;
 });
 EM_JS(float, skiffBrowserScrollEnd, (unsigned handle), {
   const el = Module.skiffDom.els[handle];
   if (!el) return 0;
-  return Math.max(0,el.style.overflowX === 'auto' ? el.scrollWidth-el.clientWidth : el.scrollHeight-el.clientHeight);
+  return Math.max(0,(el.style?.overflowX === 'auto' ? el.scrollWidth-el.clientWidth : el.scrollHeight-el.clientHeight) || 0);
 });
 // clang-format on
 

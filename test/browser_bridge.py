@@ -34,7 +34,10 @@ EM_JS(void, prepareDocument, (), {
   globalThis.innerWidth = 800;
   globalThis.innerHeight = 600;
   globalThis.devicePixelRatio = 2;
-  Module.skiffDom = {els: {7: {scrollTop: 123}}};
+  Module.skiffDom = {els: {
+    7: {style: {}, scrollTop: 123, scrollHeight: 500, clientHeight: 200},
+    8: {style: {overflowX: 'auto'}, scrollLeft: 45, scrollWidth: 300, clientWidth: 100},
+  }};
 });
 EM_ASYNC_JS(int, checkImport, (), {
   const check = (ok, why) => {if (!ok) throw new Error(why);};
@@ -84,7 +87,9 @@ int main() {
   skiffBrowserSelection();
   skiffBrowserZoom(1.25f);
   if (skiffBrowserWidth() != 800 || skiffBrowserHeight() != 600 ||
-      skiffBrowserScale() != 2 || !skiffBrowserVisible() || skiffBrowserScroll(7) != 123) return 2;
+      skiffBrowserScale() != 2 || !skiffBrowserVisible() ||
+      skiffBrowserScroll(7) != 123 || skiffBrowserScrollEnd(7) != 300 ||
+      skiffBrowserScroll(8) != 45 || skiffBrowserScrollEnd(8) != 200) return 2;
   return checkImport();
 }
 '''
