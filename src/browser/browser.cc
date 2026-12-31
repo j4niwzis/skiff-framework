@@ -71,6 +71,9 @@ EM_JS(void, skiffBrowserInstall, (const char *css), {
   document.addEventListener('pointermove',e => point(e,2));
   document.addEventListener('pointerup',e => point(e,3));
   document.addEventListener('pointercancel',e => {point(e,3);held = null;});
+  // Nor is a picture or a link carried off by the browser, a ghost of it
+  // under the pointer: the drag is the program's.
+  document.addEventListener('dragstart',e => {if (!field(e.target)) e.preventDefault();});
   document.addEventListener('contextmenu',e => {if (node(e.target)) e.preventDefault();});
   document.addEventListener('input',e => {
     const el = node(e.target);if (!el || !('value' in e.target)) return;
